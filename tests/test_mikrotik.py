@@ -105,3 +105,44 @@ def test_security_audit():
     assert ("medium", "dns") in checks
     assert "ipv6_filter" in r["unavailable_checks"]
     assert r["findings"][0]["severity"] == "high"
+
+
+def test_parse_terse_lowercase_and_multi_flags():
+    text = (
+        ' 2 D c name=ssh port=22 proto=tcp local=192.168.5.2 remote=192.168.5.19:47082\n'
+        ' 3 XI chain=input action=drop\n'
+        ' 4 ;;; drop all chain=input action=drop\n'
+        ' 5     name=ssh port=22\n'
+    )
+    items = parse_terse(text)
+    assert items[0]["_flags"] == {"D", "c"} and items[0]["name"] == "ssh"
+    assert items[1]["_flags"] == {"X", "I"}
+    assert items[2]["_flags"] == set() and items[2]["chain"] == "input"
+    assert items[3]["_flags"] == set() and items[3]["name"] == "ssh"
+
+
+# `/ip service print terse` from RouterOS 7.25.3 (address renamed available-from)
+SERVICES_V7_25 = (
+    ' 0  X  name=ftp port=21 proto=tcp available-from= vrf=main max-sessions=20\n'
+    ' 1     name=ssh port=22 proto=tcp available-from=192.168.5.0/24,192.168.100.2/32 vrf=main\n'
+    ' 2 D c name=ssh port=22 proto=tcp local=192.168.5.2 remote=192.168.5.19:47082\n'
+    ' 6     name=reverse-proxy port=443 proto=tcp available-from= certificate=none vrf=main\n'
+    ' 8     name=winbox port=8291 proto=tcp available-from=192.168.5.0/24 vrf=main\n'
+    '11 D   name=detnet port=34546 proto=udp\n'
+)
+
+
+def test_security_audit_available_from():
+    raw = {k: "" for k in analysis.AUDIT_COMMANDS}
+    raw["services"] = SERVICES_V7_25
+    r = analysis.security_audit(raw)
+    svc = [f for f in r["findings"] if f["check"] == "services"]
+    # only reverse-proxy is unrestricted; connections and dynamic entries are not findings
+    assert [f["finding"] for f in svc] == ["Service 'reverse-proxy' accepts connections from any address."]
+    assert "available-from=" in svc[0]["recommendation"]
+    assert r["info"]["enabled_services"] == [
+        "ssh:22 (192.168.5.0/24,192.168.100.2/32)",
+        "reverse-proxy:443 (any address)",
+        "winbox:8291 (192.168.5.0/24)",
+        "detnet:34546 (any address)",
+    ]

@@ -7,7 +7,11 @@ from typing import Any
 
 # key=value, value either "quoted with \" escapes" or bare up to whitespace
 KV_RE = re.compile(r'([a-zA-Z0-9.-]+)=("(?:[^"\\]|\\.)*"|\S*)')
-ITEM_PREFIX_RE = re.compile(r"^\s*(\d+)\s+([A-Z*;]*(?:\s+[A-Z*;]+)*)?\s*(?=[a-zA-Z.-]+=|;;;)")
+# Flags sit between the item number and the first key=value (or ";;;" comment).
+# A flag token is a run of capitals/"*" ("X", "DB") or one lowercase letter
+# (v7: "D c" = dynamic connection), and must end in whitespace, so the start of
+# a key like "name=" or comment words after ";;;" are never taken as flags.
+ITEM_PREFIX_RE = re.compile(r"^\s*(\d+)\s+((?:(?:[A-Z*]+|[a-z])\s+)*)(?=[a-zA-Z.-]+=|;;;)")
 
 
 def _unquote(v: str) -> str:
@@ -29,7 +33,7 @@ def parse_terse(text: str) -> list[dict[str, Any]]:
         flags: set[str] = set()
         body = line
         if m:
-            flags = set((m.group(2) or "").replace(" ", "").replace(";", ""))
+            flags = set("".join((m.group(2) or "").split()))
             body = line[m.end():]
         item: dict[str, Any] = {k: _unquote(v) for k, v in KV_RE.findall(body)}
         item["_flags"] = flags

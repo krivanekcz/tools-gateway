@@ -160,10 +160,16 @@ def security_audit(raw: dict[str, str]) -> dict[str, Any]:
         svcs = parse_terse(data["services"])
         exposed = []
         for s in svcs:
-            if "X" in s["_flags"]:
+            # X = disabled; c = a live connection listed under the service (v7)
+            if "X" in s["_flags"] or "c" in s["_flags"]:
                 continue
-            name, addr = s.get("name", "?"), s.get("address", "")
+            name = s.get("name", "?")
+            # RouterOS 7.25 renamed `address` to `available-from`
+            key = "available-from" if "available-from" in s else "address"
+            addr = s.get(key, "")
             exposed.append(f"{name}:{s.get('port')}" + (f" ({addr})" if addr else " (any address)"))
+            if "D" in s["_flags"]:
+                continue  # dynamic (ipsec, detnet, ...): no address setting to recommend
             if name in {"telnet", "ftp"}:
                 findings.append(_f("high", "services",
                     f"Plain-text service '{name}' is enabled.",
@@ -171,11 +177,11 @@ def security_audit(raw: dict[str, str]) -> dict[str, Any]:
             elif name in {"www", "api"}:
                 findings.append(_f("medium", "services",
                     f"Unencrypted service '{name}' is enabled" + ("" if addr else " for any address") + ".",
-                    f"Disable it (/ip service disable {name}) or use the -ssl variant; restrict address=."))
+                    f"Disable it (/ip service disable {name}) or use the -ssl variant; restrict {key}=."))
             elif not addr:
                 findings.append(_f("low", "services",
                     f"Service '{name}' accepts connections from any address.",
-                    f"/ip service set {name} address=<your LAN/management subnets>"))
+                    f"/ip service set {name} {key}=<your LAN/management subnets>"))
         info["enabled_services"] = exposed
 
     # --- users
