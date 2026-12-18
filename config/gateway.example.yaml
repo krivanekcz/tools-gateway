@@ -1,0 +1,40 @@
+# Copy to config/gateway.yaml and fill in. Mounted read-only into the container.
+
+gateway:
+  transport: http        # http (streamable HTTP at /mcp) | stdio
+  host: 0.0.0.0          # inside the container; compose publishes it on 127.0.0.1 only
+  port: 8080
+  # Name of the env variable holding the bearer token. If it is set, every request
+  # except /health must send "Authorization: Bearer <token>".
+  auth_token_env: GATEWAY_TOKEN
+
+servers:
+  mikrotik:
+    enabled: true
+    settings:
+      # tofu     = trust the host key on first connect, then pin it (/data/mikrotik/known_hosts)
+      # strict   = only connect to hosts already in known_hosts
+      # insecure = never verify (not recommended)
+      host_key_policy: tofu
+      connect_timeout: 10
+      command_timeout: 30
+      # RouterOS login options appended to the username:
+      # c = no colours, t = no terminal detection, 400w = 400-column output
+      login_suffix: "+ct400w"
+
+    routers:
+      main:
+        description: "Main router / internet gateway"
+        host: 192.168.88.1
+        port: 22
+        username: mcp-ro      # dedicated read-only user, NOT admin (see README)
+        password_env: MT_MAIN_PASSWORD
+
+      second:
+        description: "Second router / access point"
+        host: 192.168.88.2
+        username: mcp-ro
+        # SSH key instead of a password (file must be in ./config, mounted at /config):
+        key_file: /config/id_ed25519
+        # Old RouterOS v6 with an RSA key may need:
+        # disabled_algorithms: {pubkeys: [rsa-sha2-512, rsa-sha2-256]}

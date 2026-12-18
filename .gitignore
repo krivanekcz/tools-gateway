@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# tools-gateway local config (contains router credentials)
+config/*
+!config/*.example.yaml
