@@ -1,0 +1,26 @@
+# Older RouterOS v6 device: RSA key, non-standard SSH port, slower CPU.
+#   ssh-keygen -t rsa -b 4096 -m PEM -N "" -f config/id_rsa
+#   import config/id_rsa.pub for user mcp-ro on the router
+#
+# v6 only supports SHA-1 RSA signatures for public-key auth; paramiko tries
+# rsa-sha2-* first, which old v6 rejects, hence disabled_algorithms.
+
+gateway:
+  transport: http
+  port: 8080
+
+servers:
+  mikrotik:
+    settings:
+      host_key_policy: tofu
+      connect_timeout: 20
+      command_timeout: 60      # export/audit can be slow on small boards
+    routers:
+      old:
+        description: "hEX on RouterOS 6.49 (long-term)"
+        host: 192.168.88.1
+        port: 2222
+        username: mcp-ro
+        key_file: /config/id_rsa
+        disabled_algorithms:
+          pubkeys: [rsa-sha2-512, rsa-sha2-256]

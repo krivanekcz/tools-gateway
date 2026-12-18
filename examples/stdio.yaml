@@ -1,0 +1,17 @@
+# stdio transport: Claude Code starts the container per session (no port, no token).
+#   cp examples/stdio.yaml config/gateway.yaml
+#   claude mcp add --scope user tools-gateway -- docker run -i --rm \
+#     -v $PWD/config:/config:ro -v tools-gateway-data:/data --env-file $PWD/.env \
+#     tools-gateway:latest
+# (--transport stdio on the command line overrides this setting too.)
+
+gateway:
+  transport: stdio
+
+servers:
+  mikrotik:
+    routers:
+      main:
+        host: 192.168.88.1
+        username: mcp-ro
+        password_env: MT_MAIN_PASSWORD

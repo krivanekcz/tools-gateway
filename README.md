@@ -19,6 +19,9 @@ docker compose up -d --build
 curl -s http://127.0.0.1:8080/health
 ```
 
+More configurations (SSH keys, two routers, RouterOS v6, stdio, LAN exposure) are in
+[`examples/`](examples/README.md).
+
 Register it with Claude Code (user scope, usable from any directory):
 
 ```bash

@@ -1,0 +1,8 @@
+# Override: publish the gateway on the LAN (e.g. to use it from another machine).
+#   docker compose -f docker-compose.yml -f examples/docker-compose.lan.yml up -d
+# Always set GATEWAY_TOKEN in .env when doing this; anyone who reaches the port
+# can otherwise read your router configs. Replace the IP with the host's LAN IP.
+services:
+  tools-gateway:
+    ports: !override
+      - "192.168.88.10:8080:8080"

@@ -1,0 +1,15 @@
+# Minimal: one router, password from an env variable, HTTP on localhost.
+#   cp examples/minimal.yaml config/gateway.yaml
+#   .env: MT_MAIN_PASSWORD=...   (GATEWAY_TOKEN optional but recommended)
+
+gateway:
+  transport: http
+  port: 8080
+
+servers:
+  mikrotik:
+    routers:
+      main:
+        host: 192.168.88.1
+        username: mcp-ro
+        password_env: MT_MAIN_PASSWORD
