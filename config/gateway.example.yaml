@@ -38,3 +38,29 @@ servers:
         key_file: /config/id_ed25519
         # Old RouterOS v6 with an RSA key may need:
         # disabled_algorithms: {pubkeys: [rsa-sha2-512, rsa-sha2-256]}
+
+  kodi:
+    enabled: true
+    settings:
+      http_timeout: 10        # Kodi JSON-RPC requests
+      host_key_policy: tofu   # SSH, pinned in /data/kodi/known_hosts
+      connect_timeout: 10
+      command_timeout: 30
+
+    devices:
+      living-room:
+        description: "LibreELEC on Raspberry Pi 4"
+        host: 192.168.88.20
+        # Kodi: Settings > Services > Control > "Allow remote control via HTTP"
+        http_port: 8080
+        http_username: kodi
+        http_password_env: KODI_LIVINGROOM_PASSWORD
+        # false = read-only (status, library, add-ons, logs). true also allows play,
+        # pause/seek, volume, navigation, notifications and library scans.
+        allow_control: true
+        # Optional: LibreELEC system tools (health, kodi.log, journal, allowlisted
+        # read-only commands). LibreELEC only has root; prefer an SSH key.
+        ssh:
+          username: root
+          key_file: /config/id_ed25519_libreelec
+          # password_env: KODI_LIVINGROOM_SSH_PASSWORD

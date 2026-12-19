@@ -9,10 +9,12 @@ Integrations:
 | Name       | What it does                                                         |
 |------------|----------------------------------------------------------------------|
 | `mikrotik` | Read-only access to MikroTik RouterOS v6/v7 routers over SSH: overview, config export (secrets hidden), logs and log analysis, security audit, ping/traceroute, allowlisted `print` commands. |
+| `kodi`     | Kodi over JSON-RPC (now playing, library search, add-ons; optionally playback, volume, navigation, notifications, library scans) and LibreELEC over SSH (health with throttling/under-voltage decoding, kodi.log analysis, journal, allowlisted read-only commands). |
 
 ## Setup
 
 1. [Create a read-only user on each router](#1-create-a-read-only-user-on-each-mikrotik)
+   and/or [prepare Kodi / LibreELEC](#1b-prepare-kodi--libreelec)
 2. [Configure the gateway](#2-configure-the-gateway)
 3. [Start the gateway](#3-start-the-gateway)
 4. [Connect Claude](#4-connect-claude-to-the-gateway)
@@ -67,6 +69,48 @@ copy the public key to the router (WinBox → Files, or
 
 Ed25519 keys need RouterOS 7.x. On v6 use an RSA key; if authentication fails, set
 `disabled_algorithms: {pubkeys: [rsa-sha2-512, rsa-sha2-256]}` for that router.
+
+### 1b. Prepare Kodi / LibreELEC
+
+**Kodi JSON-RPC** (required): in Kodi, *Settings → Services → Control*:
+
+- turn on *Allow remote control via HTTP*,
+- keep port `8080`, username `kodi`, and set a password
+  (`KODI_<DEVICE>_PASSWORD` in `.env`).
+- *Allow remote control from applications on other systems* is **not** needed
+  (that is the unauthenticated TCP port 9090).
+
+Check it from the Docker host:
+
+```bash
+curl -s -u kodi:<password> -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"JSONRPC.Version"}' http://<pi IP>:8080/jsonrpc
+```
+
+`allow_control: false` keeps a device read-only. With `true`, Claude can also start
+playback, pause/seek, change volume, navigate, show notifications and scan the library.
+Shutdown, reboot, add-on execution and settings changes are never exposed.
+
+**LibreELEC SSH** (optional, for the system tools): *LibreELEC settings → Services →
+SSH*. LibreELEC only has `root`, so the gateway never runs free-form shell: every
+command is fixed or must pass an allowlist (`gateway/servers/kodi/guard.py`), and it
+cannot read Kodi's `userdata` (where `sources.xml` / `passwords.xml` keep share
+credentials). Change the default root password (`libreelec`) when enabling SSH.
+Use a key instead of a password with `key_file:`:
+
+```bash
+ssh-keygen -t ed25519 -N '' -C tools-gateway -f config/id_ed25519_libreelec
+chmod 644 config/id_ed25519_libreelec      # the container user (uid 10001) must read it
+ssh root@<pi IP> 'mkdir -p /storage/.ssh && cat >> /storage/.ssh/authorized_keys' \
+  < config/id_ed25519_libreelec.pub
+```
+
+Keep the repo inside a home directory that other users cannot enter, since the key
+file is world-readable. To revoke, delete the `tools-gateway` line from
+`/storage/.ssh/authorized_keys` on the Pi.
+
+Host keys are pinned on first use in `/data/kodi/known_hosts`. After reinstalling
+LibreELEC, remove the Pi's line there.
 
 ### 2. Configure the gateway
 
@@ -166,6 +210,26 @@ To change the token, edit `.env`, run `docker compose up -d`, then
 Safety: besides the read-only RouterOS user, the gateway itself refuses commands that
 are not read-only, scripting characters (`[ ] ; $ { }`), `file=`, `follow` and
 unbounded monitors (see `gateway/servers/mikrotik/guard.py`).
+
+## Kodi / LibreELEC tools
+
+| Tool | Description |
+|------|-------------|
+| `kodi_list_devices` | Configured devices, whether control and system tools are enabled |
+| `kodi_status` | Version, volume, now playing (item, position, audio, subtitles) |
+| `kodi_library_search` | Movies, shows, episodes, music: search, recently added, unwatched |
+| `kodi_addons` | Installed add-ons with versions |
+| `kodi_jsonrpc` | Any read-only JSON-RPC method (`*.Get*`, `JSONRPC.Introspect`) |
+| `kodi_play`, `kodi_player_control` | Play library items or files/URLs; pause, stop, next, seek, subtitles, audio *(control)* |
+| `kodi_set_volume`, `kodi_navigate`, `kodi_notify` | Volume/mute, remote-control keys and text input, on-screen notifications *(control)* |
+| `kodi_library_update` | Scan or clean the video/audio library *(control)* |
+| `kodi_system_health` | LibreELEC version, temperature, throttling, memory, disks, failed units, crash logs, with findings *(SSH)* |
+| `kodi_log`, `kodi_analyze_log` | kodi.log / kodi.old.log entries and summary *(SSH)* |
+| `kodi_journal` | systemd journal by unit / priority / time *(SSH)* |
+| `kodi_run_command` | One allowlisted read-only command (`vcgencmd`, `df`, `ip`, `systemctl status`, …) *(SSH)* |
+
+Credentials embedded in URLs (`smb://user:pass@…`) and password settings are masked
+in every result.
 
 ## Adding an integration
 
