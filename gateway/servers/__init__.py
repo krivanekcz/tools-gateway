@@ -15,6 +15,7 @@ from types import ModuleType
 
 REGISTRY: dict[str, str] = {
     "mikrotik": "gateway.servers.mikrotik",
+    "kodi": "gateway.servers.kodi",
 }
 
 
