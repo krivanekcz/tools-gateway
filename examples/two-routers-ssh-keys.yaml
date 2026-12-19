@@ -1,0 +1,31 @@
+# Two routers (gateway + access point), SSH key auth, host keys pinned strictly.
+#   cp examples/two-routers-ssh-keys.yaml config/gateway.yaml
+#   ssh-keygen -t ed25519 -N "" -f config/id_ed25519   (RouterOS 7.x for ed25519)
+#   import config/id_ed25519.pub for user mcp-ro on both routers
+#   .env: GATEWAY_TOKEN=$(openssl rand -hex 32)
+#
+# host_key_policy: strict refuses unknown hosts. Either connect once with "tofu",
+# then switch to "strict", or pre-fill the data volume's mikrotik/known_hosts.
+
+gateway:
+  transport: http
+  port: 8080
+  auth_token_env: GATEWAY_TOKEN
+
+servers:
+  mikrotik:
+    settings:
+      host_key_policy: strict
+      connect_timeout: 10
+      command_timeout: 30
+    routers:
+      main:
+        description: "Main router / internet gateway"
+        host: 192.168.88.1
+        username: mcp-ro
+        key_file: /config/id_ed25519
+      ap:
+        description: "Access point / switch in the living room"
+        host: 192.168.88.2
+        username: mcp-ro
+        key_file: /config/id_ed25519

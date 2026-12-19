@@ -150,8 +150,8 @@ activemq-data/
 *.sage.py
 
 # Environments
-.env
-.envrc
+.env*
+!.env.example
 .venv
 env/
 venv/
@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# tools-gateway local config (contains router credentials)
+config/*
+!config/*.example.yaml

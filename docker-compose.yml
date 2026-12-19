@@ -1,0 +1,28 @@
+services:
+  tools-gateway:
+    build: .
+    image: tools-gateway:latest
+    container_name: tools-gateway
+    restart: unless-stopped
+    # Published on localhost only. Change deliberately if other machines need it,
+    # and set GATEWAY_TOKEN in that case.
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./config:/config:ro
+      - gateway-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  gateway-data:
+    # Fixed name so the stdio setup (docker run -v tools-gateway-data:/data) shares
+    # the same pinned host keys.
+    name: tools-gateway-data
