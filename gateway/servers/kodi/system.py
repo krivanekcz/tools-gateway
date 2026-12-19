@@ -26,7 +26,8 @@ HEALTH_COMMANDS = {
     "failed_units": "systemctl --failed --no-legend --plain --no-pager",
     "kodi_active": "systemctl is-active kodi",
     "crashlogs": "ls -1 /storage/.kodi/temp",
-    "ip": "ip -br addr",
+    "ip": "ip -o addr show",
+    "now": "date -u +%Y%m%d%H%M%S",  # BusyBox ip: no -br
 }
 
 THROTTLE_BITS = {
@@ -68,6 +69,16 @@ def parse_df(text: str) -> list[dict[str, Any]]:
     return rows
 
 
+def parse_ip_addr(text: str) -> list[dict[str, str]]:
+    """`ip -o addr show` lines -> [{interface, family, address}], loopback skipped."""
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"^\d+:\s+(\S+)\s+(inet6?)\s+(\S+)", line)
+        if m and m.group(1) != "lo" and not m.group(3).startswith("fe80:"):
+            out.append({"interface": m.group(1), "family": m.group(2), "address": m.group(3)})
+    return out
+
+
 def decode_throttled(text: str) -> dict[str, Any]:
     m = re.search(r"throttled=(0x[0-9a-fA-F]+)", text)
     if not m:
@@ -81,6 +92,22 @@ def _num(pattern: str, text: str) -> float | None:
     return float(m.group(1)) if m else None
 
 
+RECENT_CRASH_DAYS = 30
+
+
+def _crash_age_days(name: str, now: str) -> float:
+    """Age of kodi_crashlog_YYYYMMDDhhmmss.log relative to `date -u +%Y%m%d%H%M%S`."""
+    from datetime import datetime
+
+    m = re.search(r"(\d{14})", name)
+    try:
+        then = datetime.strptime(m.group(1), "%Y%m%d%H%M%S")
+        ref = datetime.strptime(now.strip(), "%Y%m%d%H%M%S")
+    except (AttributeError, ValueError):
+        return 0.0  # unknown: treat as recent
+    return (ref - then).total_seconds() / 86400
+
+
 def health(raw: dict[str, str]) -> dict[str, Any]:
     """Turn the outputs of HEALTH_COMMANDS into a report with findings."""
     os_rel = parse_kv(raw["os_release"])
@@ -88,10 +115,12 @@ def health(raw: dict[str, str]) -> dict[str, Any]:
     uptime_s = _num(r"^([\d.]+)", raw["uptime"]) or 0
     temp = _num(r"temp=([\d.]+)", raw["temp"])
     throttled = decode_throttled(raw["throttled"])
-    disks = [d for d in parse_df(raw["df"]) if d["mount"] in {"/", "/flash", "/storage"} or d["mount"].startswith("/var/media")]
+    # "/" is the read-only squashfs system image: always 100% full, so not reported.
+    disks = [d for d in parse_df(raw["df"]) if d["mount"] in {"/flash", "/storage"} or d["mount"].startswith("/var/media")]
     failed = [l.split()[0] for l in raw["failed_units"].splitlines() if l.strip()]
     crashlogs = sorted(l for l in raw["crashlogs"].splitlines() if "crashlog" in l)
     load = raw["loadavg"].split()[:3]
+    recent_crashes = [c for c in crashlogs if _crash_age_days(c, raw.get("now", "")) <= RECENT_CRASH_DAYS]
 
     report: dict[str, Any] = {
         "os": os_rel.get("PRETTY_NAME") or os_rel.get("NAME"),
@@ -113,8 +142,9 @@ def health(raw: dict[str, str]) -> dict[str, Any]:
         "disks": disks,
         "kodi_service": raw["kodi_active"].strip(),
         "failed_units": failed,
-        "crashlogs": crashlogs,
-        "interfaces": [l.split() for l in raw["ip"].splitlines() if l.strip() and not l.startswith("lo")],
+        "crashlogs": {"count": len(crashlogs), "latest": crashlogs[-1] if crashlogs else None,
+                      "recent": recent_crashes},
+        "addresses": parse_ip_addr(raw["ip"]),
     }
 
     findings: list[dict[str, str]] = []
@@ -143,9 +173,10 @@ def health(raw: dict[str, str]) -> dict[str, Any]:
         add("medium", f"Low free memory ({avail} of {total} MB available)", "Check running add-ons and services.")
     for u in failed:
         add("medium", f"systemd unit {u} has failed", f"Inspect with kodi_journal unit={u}.")
-    if crashlogs:
-        add("medium", f"{len(crashlogs)} Kodi crash log(s) present: {', '.join(crashlogs[-3:])}",
-            "Read them with kodi_run_command 'cat /storage/.kodi/temp/<file>'.")
+    if recent_crashes:
+        add("medium", f"Kodi crashed {len(recent_crashes)}x in the last {RECENT_CRASH_DAYS} days "
+            f"(latest {recent_crashes[-1]})",
+            "Read it with kodi_run_command 'tail -n 200 /storage/.kodi/temp/<file>'.")
 
     order = {"high": 0, "medium": 1, "low": 2}
     report["findings"] = sorted(findings, key=lambda f: order[f["severity"]])

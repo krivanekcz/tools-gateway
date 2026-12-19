@@ -55,8 +55,9 @@ NAV_METHODS = {
     "context_menu": "Input.ContextMenu", "show_osd": "Input.ShowOSD", "show_codec": "Input.ShowCodec",
 }
 
-INFO_LABELS = ["System.BuildVersion", "System.Uptime", "System.CPUTemperature", "System.FreeMemory",
-               "System.ScreenResolution", "Network.IPAddress", "System.KernelVersion", "System.HddTemperature"]
+# System.Uptime is left out: it is often "Busy"; kodi_system_health reports uptime.
+INFO_LABELS = ["System.BuildVersion", "System.CPUTemperature", "System.FreeMemory",
+               "System.ScreenResolution", "Network.IPAddress", "System.KernelVersion"]
 
 
 def register(mcp: FastMCP, config: dict[str, Any], data_dir: Path, transport=None) -> None:
@@ -119,7 +120,12 @@ def register(mcp: FastMCP, config: dict[str, Any], data_dir: Path, transport=Non
         active player, the playing item with position, duration, speed, audio and subtitles."""
         c = kodi(device)
         app = await c.call("Application.GetProperties", {"properties": ["name", "version", "volume", "muted"]})
-        labels = await c.call("XBMC.GetInfoLabels", {"labels": INFO_LABELS})
+        labels = await c.call("XBMC.GetInfoLabels", {"labels": INFO_LABELS}) or {}
+        if "Busy" in labels.values():
+            # Kodi computes some labels asynchronously and answers "Busy" until ready.
+            await anyio.sleep(0.5)
+            labels = await c.call("XBMC.GetInfoLabels", {"labels": INFO_LABELS}) or {}
+        labels = {k: v for k, v in labels.items() if v not in ("Busy", "")}
         players_out = []
         for p in await c.call("Player.GetActivePlayers") or []:
             pid = p["playerid"]

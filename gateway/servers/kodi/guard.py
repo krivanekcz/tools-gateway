@@ -45,7 +45,7 @@ SYSTEMCTL_READ = {"status", "list-units", "list-unit-files", "list-timers", "is-
                   "is-enabled", "is-failed", "show", "--failed"}
 IP_OBJECTS = {"addr", "address", "a", "route", "r", "link", "l", "neigh", "n", "rule", "ru"}
 IP_VERBS = {"show", "list", "ls", "get"}
-IP_OPTS = {"-br", "-brief", "-s", "-4", "-6", "-d", "-j", "-c", "-p"}
+IP_OPTS = {"-br", "-brief", "-o", "-oneline", "-s", "-4", "-6", "-d", "-j", "-c", "-p"}
 CONNMAN_READ = {"state", "technologies", "services", "peers"}
 JOURNAL_FORBIDDEN = {"--follow", "--flush", "--rotate", "--sync", "--relinquish-var",
                      "--smart-relinquish-var", "--setup-keys", "--update-catalog", "--vacuum-size",

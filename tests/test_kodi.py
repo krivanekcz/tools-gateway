@@ -157,11 +157,16 @@ HEALTH_RAW = {
     "df": ("Filesystem 1024-blocks Used Available Capacity Mounted on\n"
            "/dev/mmcblk0p1 523248 400000 123248 77% /flash\n"
            "/dev/mmcblk0p2 30000000 28500000 1500000 95% /storage\n"
+           "/dev/loop0 136192 136192 0 100% /\n"
            "devtmpfs 1000 0 1000 0% /dev"),
     "failed_units": "smbd.service loaded failed failed Samba",
     "kodi_active": "active",
-    "crashlogs": "kodi.log\nkodi.old.log\nkodi_crashlog_20240430_221000.log",
-    "ip": "lo UNKNOWN 127.0.0.1/8\neth0 UP 192.168.5.11/24",
+    "crashlogs": "kodi.log\nkodi.old.log\nkodi_crashlog_20231017134934.log\nkodi_crashlog_20240425221000.log",
+    "now": "20240501120000",
+    "ip": ("1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever\n"
+           "2: eth0    inet 192.168.5.11/24 brd 192.168.5.255 scope global eth0\n"
+           "2: eth0    inet6 fe80::dea6:32ff:fe76:31be/64 scope link\n"
+           "2: eth0    inet6 2001:db8::11/64 scope global dynamic"),
 }
 
 
@@ -176,9 +181,14 @@ def test_health():
     sevs = [(f["severity"], f["finding"]) for f in h["findings"]]
     assert sevs[0][0] == "high"
     text = " ".join(f for _, f in sevs)
-    for needle in ["Under-voltage", "82.3", "/storage is 95.0% full", "smbd.service", "crash log"]:
+    assert h["crashlogs"]["count"] == 2 and h["crashlogs"]["recent"] == ["kodi_crashlog_20240425221000.log"]
+    for needle in ["Under-voltage", "82.3", "/storage is 95.0% full", "smbd.service", "crashed 1x"]:
         assert needle in text
-    assert h["interfaces"] == [["eth0", "UP", "192.168.5.11/24"]]
+    assert "/ is" not in text  # squashfs root is always full
+    assert h["addresses"] == [
+        {"interface": "eth0", "family": "inet", "address": "192.168.5.11/24"},
+        {"interface": "eth0", "family": "inet6", "address": "2001:db8::11/64"},
+    ]
 
 
 # ------------------------------------------------------------------ tools vs mock Kodi
