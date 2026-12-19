@@ -196,6 +196,11 @@ def test_health():
 class FakeKodi:
     def __init__(self):
         self.calls = []
+        self.settings = {"videoplayer.adjustrefreshrate": 0}
+
+    def _set(self, p):
+        self.settings[p["setting"]] = p["value"]
+        return True
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["authorization"].startswith("Basic ")
@@ -216,6 +221,21 @@ class FakeKodi:
                 {"movieid": 7, "label": "Dune", "title": "Dune", "runtime": 9300,
                  "resume": {"position": 0, "total": 0}}]},
             "Player.Open": "OK",
+            "VideoLibrary.SetMovieDetails": "OK",
+            "VideoLibrary.SetEpisodeDetails": "OK",
+            "VideoLibrary.RemoveMovie": "OK",
+            "VideoLibrary.GetMovieDetails": {"moviedetails": {"movieid": p.get("movieid"), "label": "Dune",
+                                                              "title": "Dune"}},
+            "VideoLibrary.GetEpisodes": {"episodes": [{"episodeid": 101, "label": "a"},
+                                                      {"episodeid": 102, "label": "b"}]},
+            "Settings.GetSettingValue": {"value": self.settings.get(p.get("setting"), False)},
+            "Settings.SetSettingValue": self._set(p) if m == "Settings.SetSettingValue" else None,
+            "Settings.GetSettings": {"settings": [
+                {"id": "subtitles.languages", "label": "Preferred subtitle language", "type": "list",
+                 "value": ["English"], "default": ["English"], "level": "standard", "enabled": True},
+                {"id": "services.webserverpassword", "label": "Password", "type": "string",
+                 "value": "s3cret", "default": "", "level": "standard", "enabled": True},
+                {"id": "system.reset", "label": "Reset", "type": "action", "value": None}]},
             "Player.PlayPause": {"speed": 0},
         }.get(m)
         if result is None:
@@ -224,11 +244,12 @@ class FakeKodi:
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": result})
 
 
-def make(tmp_path: Path, allow_control: bool):
+def make(tmp_path: Path, allow_control: bool, allow_modify: bool = False):
     fake = FakeKodi()
     mcp = FastMCP("t")
     kodi_mod.register(mcp, {"devices": {"tv": {"host": "10.0.0.5", "http_password": "x",
-                                                "allow_control": allow_control}}},
+                                                "allow_control": allow_control,
+                                                "allow_modify": allow_modify}}},
                       tmp_path, transport=httpx.MockTransport(fake))
     return mcp, fake
 
@@ -287,6 +308,59 @@ def test_system_tools_need_ssh(tmp_path):
     mcp, _ = make(tmp_path, False)
     with pytest.raises(Exception, match="no 'ssh' section"):
         call(mcp, "kodi_system_health", {"device": "tv"})
+
+
+def test_modify_needs_permission(tmp_path):
+    mcp, fake = make(tmp_path, allow_control=True, allow_modify=False)
+    for name, args in [
+        ("kodi_set_watched", {"device": "tv", "kind": "movie", "ids": [7]}),
+        ("kodi_update_item", {"device": "tv", "kind": "movie", "id": 7, "fields": {"userrating": 9}}),
+        ("kodi_remove_item", {"device": "tv", "kind": "movie", "id": 7}),
+        ("kodi_set_setting", {"device": "tv", "setting": "videoplayer.adjustrefreshrate", "value": 2}),
+    ]:
+        with pytest.raises(Exception, match="allow_modify"):
+            call(mcp, name, args)
+    assert not fake.calls
+
+
+def test_set_watched_movies_and_show(tmp_path):
+    mcp, fake = make(tmp_path, False, allow_modify=True)
+    res = call(mcp, "kodi_set_watched", {"device": "tv", "kind": "movie", "ids": [7, 8]})
+    assert res["updated"] == 2
+    assert ("VideoLibrary.SetMovieDetails",
+            {"movieid": 8, "playcount": 1, "resume": {"position": 0, "total": 0}}) in fake.calls
+    res = call(mcp, "kodi_set_watched", {"device": "tv", "kind": "tvshow", "ids": [3], "season": 2,
+                                         "watched": False})
+    assert res["kind"] == "episode" and res["ids"] == [101, 102]
+    assert ("VideoLibrary.GetEpisodes", {"tvshowid": 3, "properties": ["playcount"], "season": 2}) in fake.calls
+    assert ("VideoLibrary.SetEpisodeDetails",
+            {"episodeid": 102, "playcount": 0, "resume": {"position": 0, "total": 0}}) in fake.calls
+
+
+def test_update_and_remove_item(tmp_path):
+    mcp, fake = make(tmp_path, False, allow_modify=True)
+    res = call(mcp, "kodi_update_item", {"device": "tv", "kind": "movie", "id": 7,
+                                         "fields": {"userrating": 9, "tag": ["favourite"]}})
+    assert res == {"updated": "movie", "id": 7, "title": "Dune", "fields": ["tag", "userrating"]}
+    assert ("VideoLibrary.SetMovieDetails", {"movieid": 7, "userrating": 9, "tag": ["favourite"]}) in fake.calls
+    with pytest.raises(Exception, match="inside fields"):
+        call(mcp, "kodi_update_item", {"device": "tv", "kind": "movie", "id": 7, "fields": {"movieid": 1}})
+    assert "Dune" in call(mcp, "kodi_remove_item", {"device": "tv", "kind": "movie", "id": 7})
+
+
+def test_settings(tmp_path):
+    mcp, fake = make(tmp_path, False, allow_modify=True)
+    got = call(mcp, "kodi_get_settings", {"device": "tv", "query": "pass"})
+    assert got["total"] == 1
+    assert got["settings"][0]["value"] == "***" and "protected" in got["settings"][0]
+    assert call(mcp, "kodi_get_settings", {"device": "tv"})["total"] == 2  # action settings hidden
+    res = call(mcp, "kodi_set_setting", {"device": "tv", "setting": "videoplayer.adjustrefreshrate", "value": 2})
+    assert res == {"setting": "videoplayer.adjustrefreshrate", "old": 0, "new": 2}
+    for protected in ["services.webserver", "services.webserverpassword", "addons.unknownsources"]:
+        with pytest.raises(Exception, match="protected"):
+            call(mcp, "kodi_set_setting", {"device": "tv", "setting": protected, "value": False})
+    assert not any(m == "Settings.SetSettingValue" and p["setting"].startswith(("services", "addons"))
+                   for m, p in fake.calls)
 
 
 # ------------------------------------------------------------------ SSH tools vs fake LibreELEC

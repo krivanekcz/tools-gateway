@@ -58,6 +58,10 @@ servers:
         # false = read-only (status, library, add-ons, logs). true also allows play,
         # pause/seek, volume, navigation, notifications and library scans.
         allow_control: true
+        # true also allows editing the library database (watched state, metadata,
+        # rescrape, remove entries; files are never touched) and changing Kodi
+        # settings (except web server / security ones).
+        allow_modify: false
         # Optional: LibreELEC system tools (health, kodi.log, journal, allowlisted
         # read-only commands). LibreELEC only has root; prefer an SSH key.
         ssh:

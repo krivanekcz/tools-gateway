@@ -9,7 +9,7 @@ Integrations:
 | Name       | What it does                                                         |
 |------------|----------------------------------------------------------------------|
 | `mikrotik` | Read-only access to MikroTik RouterOS v6/v7 routers over SSH: overview, config export (secrets hidden), logs and log analysis, security audit, ping/traceroute, allowlisted `print` commands. |
-| `kodi`     | Kodi over JSON-RPC (now playing, library search, add-ons; optionally playback, volume, navigation, notifications, library scans) and LibreELEC over SSH (health with throttling/under-voltage decoding, kodi.log analysis, journal, allowlisted read-only commands). |
+| `kodi`     | Kodi over JSON-RPC (now playing, library search, add-ons, settings; optionally playback, volume, navigation, notifications, library scans; optionally editing the library database and changing settings) and LibreELEC over SSH (health with throttling/under-voltage decoding, kodi.log analysis, journal, allowlisted read-only commands). |
 
 ## Setup
 
@@ -87,9 +87,17 @@ curl -s -u kodi:<password> -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"JSONRPC.Version"}' http://<pi IP>:8080/jsonrpc
 ```
 
-`allow_control: false` keeps a device read-only. With `true`, Claude can also start
-playback, pause/seek, change volume, navigate, show notifications and scan the library.
-Shutdown, reboot, add-on execution and settings changes are never exposed.
+Two per-device switches, both off by default:
+
+- `allow_control: true`: start playback, pause/seek, change volume, navigate, show
+  notifications and scan/clean the library.
+- `allow_modify: true`: change the library database (mark watched/unwatched, edit
+  metadata such as title, rating, tags or movie set, rescrape items, remove entries;
+  media files are never touched) and change Kodi settings. Settings that would cut the
+  gateway off or weaken security are refused: the web server and its port and
+  credentials, the event server, and unknown add-on sources.
+
+Shutdown, reboot and add-on execution are never exposed.
 
 **LibreELEC SSH** (optional, for the system tools): *LibreELEC settings → Services →
 SSH*. LibreELEC only has `root`, so the gateway never runs free-form shell: every
@@ -223,6 +231,11 @@ unbounded monitors (see `gateway/servers/mikrotik/guard.py`).
 | `kodi_play`, `kodi_player_control` | Play library items or files/URLs; pause, stop, next, seek, subtitles, audio *(control)* |
 | `kodi_set_volume`, `kodi_navigate`, `kodi_notify` | Volume/mute, remote-control keys and text input, on-screen notifications *(control)* |
 | `kodi_library_update` | Scan or clean the video/audio library *(control)* |
+| `kodi_get_settings` | Find settings by text or section, with value, default and allowed options |
+| `kodi_set_setting` | Change or reset one setting, returns old and new value *(modify)* |
+| `kodi_set_watched` | Mark movies, episodes, music videos or whole shows/seasons watched or unwatched *(modify)* |
+| `kodi_update_item` | Edit library fields of a movie, show, season, episode, set, song, album or artist *(modify)* |
+| `kodi_refresh_item`, `kodi_remove_item` | Rescrape a video item, or remove it from the library *(modify)* |
 | `kodi_system_health` | LibreELEC version, temperature, throttling, memory, disks, failed units, crash logs, with findings *(SSH)* |
 | `kodi_log`, `kodi_analyze_log` | kodi.log / kodi.old.log entries and summary *(SSH)* |
 | `kodi_journal` | systemd journal by unit / priority / time *(SSH)* |

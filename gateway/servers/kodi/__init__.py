@@ -1,7 +1,8 @@
 """Kodi (JSON-RPC over HTTP) and LibreELEC (SSH) integration.
 
-Reading is always allowed. Playback/library/UI control is only allowed for devices
-with ``allow_control: true``. LibreELEC system tools need an ``ssh`` section; they
+Reading is always allowed. Playback/library-scan/UI control needs
+``allow_control: true``; editing the library database (watched state, metadata,
+refresh, remove) and changing Kodi settings needs ``allow_modify: true``. LibreELEC system tools need an ``ssh`` section; they
 run fixed or allowlisted read-only commands only (see guard.py).
 """
 
@@ -56,6 +57,36 @@ NAV_METHODS = {
 }
 
 # System.Uptime is left out: it is often "Busy"; kodi_system_health reports uptime.
+# kind -> (namespace, method infix, id key)
+EDITABLE = {
+    "movie": ("VideoLibrary", "Movie", "movieid"),
+    "tvshow": ("VideoLibrary", "TVShow", "tvshowid"),
+    "season": ("VideoLibrary", "Season", "seasonid"),
+    "episode": ("VideoLibrary", "Episode", "episodeid"),
+    "musicvideo": ("VideoLibrary", "MusicVideo", "musicvideoid"),
+    "movieset": ("VideoLibrary", "MovieSet", "setid"),
+    "song": ("AudioLibrary", "Song", "songid"),
+    "album": ("AudioLibrary", "Album", "albumid"),
+    "artist": ("AudioLibrary", "Artist", "artistid"),
+}
+VIDEO_ITEMS = ("movie", "tvshow", "episode", "musicvideo")  # refresh / remove
+EditKind = Literal["movie", "tvshow", "season", "episode", "musicvideo", "movieset", "song", "album", "artist"]
+VideoKind = Literal["movie", "tvshow", "episode", "musicvideo"]
+
+# Settings the gateway refuses to change: they would cut the gateway off from Kodi
+# or open Kodi up to unauthenticated control / unvetted add-ons.
+PROTECTED_SETTINGS = {
+    "services.webserver": "turning it off cuts the gateway off",
+    "services.webserverport": "the gateway would lose the connection",
+    "services.webserverauthentication": "would leave the HTTP API unauthenticated",
+    "services.webserverusername": "the gateway would lose the connection",
+    "services.webserverpassword": "the gateway would lose the connection",
+    "services.webserverssl": "the gateway talks plain HTTP",
+    "services.esenabled": "unauthenticated remote control (event server)",
+    "services.esallinterfaces": "unauthenticated remote control from the network",
+    "addons.unknownsources": "allows installing unvetted add-ons",
+}
+
 INFO_LABELS = ["System.BuildVersion", "System.CPUTemperature", "System.FreeMemory",
                "System.ScreenResolution", "Network.IPAddress", "System.KernelVersion"]
 
@@ -86,6 +117,13 @@ def register(mcp: FastMCP, config: dict[str, Any], data_dir: Path, transport=Non
             raise PermissionError(f"{name}: control is disabled (set allow_control: true in the gateway config)")
         return KodiClient(dev, settings.http_timeout, transport)
 
+    def modifiable(name: str) -> KodiClient:
+        dev = get(name)
+        if not dev.allow_modify:
+            raise PermissionError(f"{name}: library/settings changes are disabled "
+                                  f"(set allow_modify: true in the gateway config)")
+        return KodiClient(dev, settings.http_timeout, transport)
+
     def ssh_target(name: str) -> SSHTarget:
         dev = get(name)
         if not dev.ssh:
@@ -110,7 +148,8 @@ def register(mcp: FastMCP, config: dict[str, Any], data_dir: Path, transport=Non
         """List the Kodi / LibreELEC devices this gateway knows, and what each allows."""
         return [
             {"name": d.name, "host": d.host, "description": d.description,
-             "control_allowed": d.allow_control, "system_tools": d.ssh is not None}
+             "control_allowed": d.allow_control, "modify_allowed": d.allow_modify,
+             "system_tools": d.ssh is not None}
             for d in devices.values()
         ]
 
@@ -361,6 +400,160 @@ def register(mcp: FastMCP, config: dict[str, Any], data_dir: Path, transport=Non
         ns = "VideoLibrary" if library == "video" else "AudioLibrary"
         await c.call(f"{ns}.{'Clean' if clean else 'Scan'}", {"showdialogs": False})
         return f"{library} library {'clean' if clean else 'scan'} started"
+
+    # ------------------------------------------------- library / settings edits
+
+    async def item_title(c: KodiClient, kind: str, item_id: int) -> str | None:
+        ns, infix, id_key = EDITABLE[kind]
+        try:
+            res = await c.call(f"{ns}.Get{infix}Details", {id_key: item_id, "properties": ["title"]
+                               if kind not in {"artist"} else []})
+        except KodiError:
+            return None
+        d = next((v for k, v in (res or {}).items() if k.endswith("details")), {})
+        return d.get("title") or d.get("label")
+
+    @mcp.tool()
+    async def kodi_set_watched(
+        device: str,
+        kind: Literal["movie", "episode", "musicvideo", "tvshow"],
+        ids: list[int],
+        watched: bool = True,
+        season: int | None = None,
+    ) -> dict[str, Any]:
+        """Mark library items watched or unwatched (needs allow_modify). Clears the saved
+        resume point too. kind=tvshow marks every episode of the given shows (optionally
+        only `season`). ids come from kodi_library_search."""
+        c = modifiable(device)
+        if not ids:
+            raise ValueError("ids is empty")
+        if season is not None and kind != "tvshow":
+            raise ValueError("season only applies to kind=tvshow")
+        targets: list[tuple[str, int]] = []
+        if kind == "tvshow":
+            for show in ids:
+                params: dict[str, Any] = {"tvshowid": int(show), "properties": ["playcount"]}
+                if season is not None:
+                    params["season"] = int(season)
+                eps = (await c.call("VideoLibrary.GetEpisodes", params) or {}).get("episodes", [])
+                targets += [("episode", e["episodeid"]) for e in eps]
+        else:
+            targets = [(kind, int(i)) for i in ids]
+        fields = {"playcount": 1 if watched else 0, "resume": {"position": 0, "total": 0}}
+        done, failed = [], []
+        for k, i in targets:
+            ns, infix, id_key = EDITABLE[k]
+            try:
+                await c.call(f"{ns}.Set{infix}Details", {id_key: i, **fields})
+                done.append(i)
+            except KodiError as e:
+                failed.append({"id": i, "error": str(e)})
+        return {"watched": watched, "kind": "episode" if kind == "tvshow" else kind,
+                "updated": len(done), "ids": done, **({"failed": failed} if failed else {})}
+
+    @mcp.tool()
+    async def kodi_update_item(device: str, kind: EditKind, id: int, fields: dict[str, Any]) -> dict[str, Any]:
+        """Edit fields of one library item (needs allow_modify), via Kodi's
+        VideoLibrary/AudioLibrary.Set<Kind>Details. Common fields: title, sorttitle,
+        originaltitle, year, plot, genre (list), tag (list), userrating (0-10), rating,
+        playcount, lastplayed ("YYYY-MM-DD HH:MM:SS"), dateadded, set (movie set name),
+        art ({"poster": url, ...}), resume ({"position": s, "total": s}). Kodi rejects
+        unknown fields; JSONRPC.Introspect via kodi_jsonrpc lists them per kind.
+        Only the database changes; media files and NFOs are not touched."""
+        c = modifiable(device)
+        ns, infix, id_key = EDITABLE[kind]
+        if not fields:
+            raise ValueError("fields is empty")
+        if id_key in fields:
+            raise ValueError(f"do not pass {id_key} inside fields")
+        await c.call(f"{ns}.Set{infix}Details", {id_key: int(id), **fields})
+        return {"updated": kind, "id": id, "title": await item_title(c, kind, int(id)), "fields": sorted(fields)}
+
+    @mcp.tool()
+    async def kodi_refresh_item(device: str, kind: VideoKind, id: int, ignore_nfo: bool = False,
+                                refresh_episodes: bool = False) -> str:
+        """Re-scrape one video library item from the online scraper (needs allow_modify).
+        ignore_nfo: ignore local .nfo files. refresh_episodes: for tvshows, episodes too."""
+        c = modifiable(device)
+        ns, infix, id_key = EDITABLE[kind]
+        params: dict[str, Any] = {id_key: int(id), "ignorenfo": bool(ignore_nfo)}
+        if kind == "tvshow":
+            params["refreshepisodes"] = bool(refresh_episodes)
+        title = await item_title(c, kind, int(id))
+        await c.call(f"{ns}.Refresh{infix}", params)
+        return f"refresh of {kind} {id} ({title}) started"
+
+    @mcp.tool()
+    async def kodi_remove_item(device: str, kind: VideoKind, id: int) -> str:
+        """Remove one item from the Kodi video library database (needs allow_modify).
+        The media files stay on disk; a later library scan adds the item back unless its
+        source or folder is excluded. Removing a tvshow removes all its episodes."""
+        c = modifiable(device)
+        ns, infix, id_key = EDITABLE[kind]
+        title = await item_title(c, kind, int(id))
+        if title is None:
+            raise KodiError(f"{device}: {kind} {id} not found")
+        await c.call(f"{ns}.Remove{infix}", {id_key: int(id)})
+        return f"removed {kind} {id} ({title}) from the library"
+
+    def _setting_view(st: dict[str, Any]) -> dict[str, Any]:
+        out = {k: st.get(k) for k in ("id", "label", "type", "value", "default", "level", "enabled")}
+        opts = st.get("options")
+        if isinstance(opts, list):
+            out["options"] = [{"label": o.get("label"), "value": o.get("value")} for o in opts][:50]
+        for k in ("minimum", "maximum", "step"):
+            if k in st:
+                out[k] = st[k]
+        if st.get("id") in PROTECTED_SETTINGS:
+            out["protected"] = PROTECTED_SETTINGS[st["id"]]
+        return out
+
+    @mcp.tool()
+    async def kodi_get_settings(device: str, query: str = "", section: str = "", limit: int = 50) -> dict[str, Any]:
+        """Find Kodi settings (id, label, type, current value, default, allowed options).
+
+        query: text in the setting id or label, e.g. "subtitle", "audiooutput", "refresh".
+        section: Kodi settings section id, e.g. "player", "media", "system", "services",
+                 "interface", "pvr". Empty = all. Passwords are masked."""
+        c = kodi(device)
+        if section:
+            cats = (await c.call("Settings.GetCategories", {"level": "expert", "section": section}) or {})
+            all_settings: list[dict[str, Any]] = []
+            for cat in cats.get("categories", []):
+                r = await c.call("Settings.GetSettings", {
+                    "level": "expert", "filter": {"section": section, "category": cat["id"]}}) or {}
+                all_settings += r.get("settings", [])
+            res: dict[str, Any] = {"settings": all_settings}
+        else:
+            res = await c.call("Settings.GetSettings", {"level": "expert"}) or {}
+        items = [s for s in res.get("settings", []) if s.get("type") not in ("action",)]
+        if query:
+            q = query.lower()
+            items = [s for s in items if q in s["id"].lower() or q in str(s.get("label", "")).lower()]
+        lim = max(1, min(int(limit), 300))
+        return guard.redact({"total": len(items), "settings": [_setting_view(s) for s in items[:lim]]})
+
+    @mcp.tool()
+    async def kodi_set_setting(device: str, setting: str, value: Any = None, reset: bool = False) -> dict[str, Any]:
+        """Change one Kodi setting (needs allow_modify), or reset=true to restore its
+        default. Look up ids, types and allowed values with kodi_get_settings first.
+        Settings that would cut the gateway off or weaken security are refused
+        (web server, its credentials/port, event server, unknown add-on sources)."""
+        c = modifiable(device)
+        sid = setting.strip()
+        if sid in PROTECTED_SETTINGS:
+            raise PermissionError(f"{sid} is protected: {PROTECTED_SETTINGS[sid]}")
+        old = (await c.call("Settings.GetSettingValue", {"setting": sid}) or {}).get("value")
+        if reset:
+            await c.call("Settings.ResetSettingValue", {"setting": sid})
+        else:
+            if value is None:
+                raise ValueError("give value, or reset=true")
+            ok = await c.call("Settings.SetSettingValue", {"setting": sid, "value": value})
+            if ok is False:
+                raise KodiError(f"{device}: Kodi refused value {value!r} for {sid}")
+        new = (await c.call("Settings.GetSettingValue", {"setting": sid}) or {}).get("value")
+        return guard.redact({"setting": sid, "old": old, "new": new})
 
     # -------------------------------------------------- LibreELEC (SSH) tools
 

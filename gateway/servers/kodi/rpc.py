@@ -61,6 +61,7 @@ class Device:
     http_username: str = "kodi"
     http_password: str | None = field(default=None, repr=False)
     allow_control: bool = False
+    allow_modify: bool = False
     ssh: SSHConfig | None = None
 
     @classmethod
@@ -86,6 +87,7 @@ class Device:
             http_username=str(d.get("http_username", "kodi")),
             http_password=_secret(f"kodi device {name}", d, "http_password"),
             allow_control=bool(d.get("allow_control", False)),
+            allow_modify=bool(d.get("allow_modify", False)),
             ssh=ssh,
         )
 
