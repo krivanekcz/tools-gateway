@@ -23,3 +23,6 @@ services:
 
 volumes:
   gateway-data:
+    # Fixed name so the stdio setup (docker run -v tools-gateway-data:/data) shares
+    # the same pinned host keys.
+    name: tools-gateway-data
