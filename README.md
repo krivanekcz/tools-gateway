@@ -10,7 +10,7 @@ Integrations:
 |------------|----------------------------------------------------------------------|
 | `mikrotik` | Read-only access to MikroTik RouterOS v6/v7 routers over SSH: overview, config export (secrets hidden), logs and log analysis, security audit, ping/traceroute, allowlisted `print` commands. |
 | `kodi`     | Kodi over JSON-RPC (now playing, library search, add-ons, settings; optionally playback, volume, navigation, notifications, library scans; optionally editing the library database and changing settings) and LibreELEC over SSH (health with throttling/under-voltage decoding, kodi.log analysis, journal, allowlisted read-only commands). |
-| `sophos`   | Read-only access to Sophos Firewall (SFOS) over the XML API: any configuration entity (rules, NAT, interfaces, VPN, users, …) with secrets redacted, an object overview, and a comparison between two firewalls. |
+| `sophos`   | Read-only access to Sophos Firewall (SFOS) over the XML API: rule, NAT, admin-access, VPN and interface summaries, a security audit, any configuration entity with secrets redacted, and a comparison between two firewalls. |
 
 ## Setup
 
@@ -357,7 +357,16 @@ in every result.
 | `sophos_entities` | Common XML API entity names, grouped (rules, network, objects, VPN, users, system) |
 | `sophos_get` | Records of one entity (`FirewallRule`, `NATRule`, `Interface`, `VPNIPSecConnection`, …), optional name filter, or just the names |
 | `sophos_overview` | Counts of the main object types |
+| `sophos_firewall_rules` | Rules in evaluation order, one compact row each (zones, networks, services, identity, action, logging, IPS, web filter); missing = Any |
+| `sophos_nat_rules` | NAT rules in order: DNAT/SNAT, original → translated source, destination and service |
+| `sophos_admin_access` | Who can reach and administer the firewall: services per zone, local service ACL exceptions, admin ports, login security, password policy, administrators and their OTP coverage |
+| `sophos_vpn` | IPsec connections with their phase 1/2 algorithms and DH groups, SSL VPN server settings and policies |
+| `sophos_interfaces` | Interfaces, VLANs and aliases with zone, IP, link status and gateway |
+| `sophos_security_audit` | Heuristic audit with severity, evidence and fix: admin access from WAN, OTP gaps (admins, SSL VPN, VPN portal), login/password policy, any-any rules, rules from WAN without IPS or logging, services published by DNAT, weak IPsec/SSL VPN crypto, spoof/DoS protection, ATP, hotfix/pattern updates, backups, SNMP v1/v2, AD without TLS, PPTP/L2TP |
 | `sophos_compare` | One entity type on two firewalls: names on one side only, and records that differ |
+
+The XML API only exposes configuration (plus link status of interfaces): firmware
+version, tunnel status and logs are not available through it.
 
 Fields that look like secrets (passwords, pre-shared keys, private keys, tokens) are
 returned as `***`, even though SFOS sends passwords encrypted.
