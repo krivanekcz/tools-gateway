@@ -202,6 +202,74 @@ Inside a Claude Code session, `/mcp` shows the server and its tools. Then try
 To change the token, edit `.env`, run `docker compose up -d`, then
 `claude mcp remove tools-gateway --scope user` and add it again.
 
+## Remote access (Gemini) through Cloudflare Tunnel
+
+Remote MCP clients such as the Gemini app need a public HTTPS URL and OAuth sign-in;
+a static bearer token is not enough. The `public` compose profile adds two containers:
+
+- `tools-gateway-public`: a second gateway with its own config (`config/public.yaml`)
+  so you choose what is reachable from outside. It publishes no port.
+- `cloudflared`: connects *out* to Cloudflare and forwards `https://mcp.<domain>` to
+  the public gateway. No port forwarding, no certificates to renew.
+
+In front of the tunnel, a **Cloudflare Access** application with **Managed OAuth**
+does the sign-in (you log in with your own account; only addresses in its policy get
+in). The gateway then checks the signed `Cf-Access-Jwt-Assertion` header on every
+request itself (signature, audience, issuer, expiry, optional e-mail list), so a
+request that skips Access, e.g. straight to the container's Docker IP, is refused.
+The local instance on `127.0.0.1:8080` keeps its bearer token and is not exposed.
+
+Everything below fits Cloudflare's free plans (Access is free for up to 50 users).
+
+1. **Domain on Cloudflare.** The free plan needs the whole zone on Cloudflare's
+   nameservers. Cheapest: register any domain in *Domain Registration* (Cloudflare
+   sells at cost, renewal costs the same as the first year), or buy one elsewhere and
+   point its nameservers to Cloudflare. Compare the *renewal* price, not the
+   first-year promo.
+2. **Zero Trust team.** Open *Zero Trust* in the dashboard, pick a team name
+   (`<team>.cloudflareaccess.com`) and the Free plan. New accounts sign in with your
+   Cloudflare account by default; to add *Google* or *One-time PIN*, use
+   *Integrations → Identity providers → Add new identity provider*.
+3. **Tunnel.** *Networks → Tunnels → Create a tunnel → Cloudflared*, name it
+   `tools-gateway`, copy the token (the long string after `--token`) into `.env` as
+   `CLOUDFLARE_TUNNEL_TOKEN`. Add a public hostname `mcp.<domain>`, service type
+   `HTTP`, URL `tools-gateway-public:8080`.
+4. **Access application.** *Access → Applications → Add → Self-hosted*, domain
+   `mcp.<domain>`, a policy *Allow* with *Emails* = your address. In the
+   application's *Advanced settings* turn on **Managed OAuth** (so MCP clients can
+   register and sign in). For Gemini, add its OAuth callbacks under *Allowed redirect
+   URIs*, otherwise sign-in fails with "The Google redirect URL was rejected by the
+   server". Gemini registers all six at once, so add all of them:
+   ```
+   https://oauth-redirect.googleusercontent.com/r/*
+   https://oauth-redirect.googleusercontent.com/a/*
+   https://oauth-redirect-sandbox.googleusercontent.com/r/*
+   https://oauth-redirect-sandbox.googleusercontent.com/a/*
+   https://oauth-redirect-test.googleusercontent.com/r/*
+   https://oauth-redirect-test.googleusercontent.com/a/*
+   ``` Copy the application's *Audience (AUD) tag* into `.env` as
+   `CF_ACCESS_AUD`, and the team domain as `CF_ACCESS_TEAM_DOMAIN`. Optionally set
+   `CF_ACCESS_ALLOWED_EMAILS` to the same address, as a second check in the gateway.
+5. **Configure and start.**
+   ```bash
+   cp config/public.example.yaml config/public.yaml   # enable only what you want public
+   echo COMPOSE_PROFILES=public >> .env               # plain `docker compose` now includes it
+   docker compose up -d --build
+   docker compose logs cloudflared | grep -i registered   # tunnel connections up
+   docker compose logs tools-gateway-public               # "Cloudflare Access auth enabled"
+   ```
+   `curl -I https://mcp.<domain>/mcp` must answer with a redirect to
+   `<team>.cloudflareaccess.com` or a 401 from Access, never with the gateway itself.
+6. **Gemini.** On gemini.google.com: *Settings → Connected Apps → Add a custom app*,
+   URL `https://mcp.<domain>/mcp`, leave the client ID/secret empty, then sign in when
+   asked. In a chat, mention the app (`@<app name>`) for Gemini to use its tools.
+
+To add more integrations to Gemini later, enable them in `config/public.yaml` and run
+`docker compose up -d`. To cut remote access off at once: `docker compose stop
+cloudflared` (or delete the tunnel in the dashboard). Log entries
+`Cloudflare Access JWT refused` mean something reached the public gateway without
+a valid Access token.
+
 ## MikroTik tools
 
 | Tool | Description |

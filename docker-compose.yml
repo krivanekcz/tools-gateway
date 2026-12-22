@@ -21,7 +21,56 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # --- Public instance for Gemini (or any remote MCP client), off by default ---------
+  # Started only with the "public" profile (COMPOSE_PROFILES=public in .env, or
+  # `docker compose --profile public up -d`). No port is published: the only way in
+  # is the Cloudflare Tunnel run by cloudflared, behind a Cloudflare Access application
+  # whose JWT the gateway verifies itself (config/public.yaml, see README).
+  tools-gateway-public:
+    image: tools-gateway:latest
+    container_name: tools-gateway-public
+    profiles: [public]
+    depends_on: [tools-gateway]   # same image; built by the service above
+    restart: unless-stopped
+    environment:
+      GATEWAY_CONFIG: /config/public.yaml
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./config:/config:ro
+      - gateway-public-data:/data
+    networks: [tunnel]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: tools-gateway-cloudflared
+    profiles: [public]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      # Tunnel token from the Cloudflare dashboard (Networks > Tunnels).
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on: [tools-gateway-public]
+    networks: [tunnel]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  tunnel:
+    name: tools-gateway-tunnel
+
 volumes:
+  gateway-public-data:
+    name: tools-gateway-public-data
   gateway-data:
     # Fixed name so the stdio setup (docker run -v tools-gateway-data:/data) shares
     # the same pinned host keys.
