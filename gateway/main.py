@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hmac
 import logging
 import os
 import sys
@@ -15,7 +14,7 @@ from mcp.server.fastmcp import FastMCP
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from gateway import servers
+from gateway import auth, servers
 
 log = logging.getLogger("gateway")
 
@@ -31,25 +30,6 @@ def load_config(path: Path) -> dict[str, Any]:
     if not isinstance(cfg, dict):
         sys.exit(f"Config file {path} must contain a mapping")
     return cfg
-
-
-class BearerAuth:
-    """Minimal ASGI middleware: require `Authorization: Bearer <token>`."""
-
-    def __init__(self, app, token: str, open_paths: frozenset[str] = frozenset({"/health"})):
-        self.app = app
-        self.expected = f"Bearer {token}".encode()
-        self.open_paths = open_paths
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope.get("path") not in self.open_paths:
-            headers = dict(scope.get("headers") or [])
-            supplied = headers.get(b"authorization", b"")
-            if not hmac.compare_digest(supplied, self.expected):
-                resp = JSONResponse({"error": "unauthorized"}, status_code=401)
-                await resp(scope, receive, send)
-                return
-        await self.app(scope, receive, send)
 
 
 def build(cfg: dict[str, Any], data_dir: Path, host: str, port: int) -> tuple[FastMCP, list[str]]:
@@ -122,14 +102,7 @@ def main() -> None:
 
     import uvicorn
 
-    app = mcp.streamable_http_app()
-    token_env = gw.get("auth_token_env", "GATEWAY_TOKEN")
-    token = os.environ.get(token_env, "")
-    if token:
-        app = BearerAuth(app, token)
-        log.info("bearer-token auth enabled (from $%s)", token_env)
-    else:
-        log.warning("no $%s set: HTTP endpoint is unauthenticated", token_env)
+    app = auth.wrap(mcp.streamable_http_app(), gw, dict(os.environ))
 
     log.info("serving MCP on http://%s:%d/mcp", host, port)
     uvicorn.run(app, host=host, port=port, log_level="warning")

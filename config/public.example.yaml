@@ -1,0 +1,40 @@
+# Public instance reached through Cloudflare Tunnel + Cloudflare Access (Gemini etc.).
+# Copy to config/public.yaml. Only enable here what you want reachable from outside;
+# the local instance (config/gateway.yaml) is unaffected.
+
+gateway:
+  transport: http
+  host: 0.0.0.0
+  port: 8080
+  auth:
+    # Every request must carry a valid Cloudflare Access JWT (Cf-Access-Jwt-Assertion):
+    # signature, audience, issuer and expiry are checked here, not only at Cloudflare.
+    mode: cloudflare_access
+    team_domain_env: CF_ACCESS_TEAM_DOMAIN     # or team_domain: myteam.cloudflareaccess.com
+    audience_env: CF_ACCESS_AUD                # or audience: <AUD tag>
+    allowed_emails_env: CF_ACCESS_ALLOWED_EMAILS
+    # allowed_emails: [you@example.org]
+
+servers:
+  mikrotik:
+    enabled: false        # turn on later if wanted; same config as in gateway.yaml
+
+  kodi:
+    enabled: true
+    settings:
+      http_timeout: 10
+      host_key_policy: tofu
+      connect_timeout: 10
+      command_timeout: 30
+    devices:
+      livingroom:
+        description: "Living room Kodi"
+        host: 192.168.1.50
+        http_port: 8080
+        http_username: kodi
+        http_password_env: KODI_LIVINGROOM_PASSWORD
+        allow_control: true
+        allow_modify: false   # consider leaving library/settings edits to the local instance
+        ssh:
+          username: root
+          key_file: /config/id_ed25519_libreelec
