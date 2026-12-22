@@ -68,3 +68,24 @@ servers:
           username: root
           key_file: /config/id_ed25519_libreelec
           # password_env: KODI_LIVINGROOM_SSH_PASSWORD
+
+  sophos:
+    enabled: false
+    settings:
+      timeout: 20
+      # tofu     = pin the TLS certificate's SHA-256 on first use (/data/sophos/known_certs.json)
+      # ca       = normal CA + host name check (set server_name when connecting by IP)
+      # insecure = no check (not recommended)
+      tls_verify: tofu
+
+    firewalls:
+      office:
+        description: "Office Sophos XGS"
+        host: 203.0.113.10        # admin console address
+        port: 4444                # Administration > Admin settings > Admin console HTTPS port
+        username: mcp-ro          # administrator with a read-only device access profile (see README)
+        password_env: SOPHOS_OFFICE_PASSWORD
+        # tls_verify: ca
+        # server_name: fw.example.com      # name in the certificate, when host is an IP
+        # tls_fingerprint: "AB:CD:..."     # pin a known certificate explicitly (SHA-256)
+        # api_version: "2200.1"            # only if the firewall insists on APIVersion
