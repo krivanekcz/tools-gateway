@@ -10,11 +10,13 @@ Integrations:
 |------------|----------------------------------------------------------------------|
 | `mikrotik` | Read-only access to MikroTik RouterOS v6/v7 routers over SSH: overview, config export (secrets hidden), logs and log analysis, security audit, ping/traceroute, allowlisted `print` commands. |
 | `kodi`     | Kodi over JSON-RPC (now playing, library search, add-ons, settings; optionally playback, volume, navigation, notifications, library scans; optionally editing the library database and changing settings) and LibreELEC over SSH (health with throttling/under-voltage decoding, kodi.log analysis, journal, allowlisted read-only commands). |
+| `sophos`   | Read-only access to Sophos Firewall (SFOS) over the XML API: any configuration entity (rules, NAT, interfaces, VPN, users, …) with secrets redacted, an object overview, and a comparison between two firewalls. |
 
 ## Setup
 
 1. [Create a read-only user on each router](#1-create-a-read-only-user-on-each-mikrotik)
    and/or [prepare Kodi / LibreELEC](#1b-prepare-kodi--libreelec)
+   and/or [prepare Sophos Firewall](#1c-prepare-sophos-firewall)
 2. [Configure the gateway](#2-configure-the-gateway)
 3. [Start the gateway](#3-start-the-gateway)
 4. [Connect Claude](#4-connect-claude-to-the-gateway)
@@ -119,6 +121,41 @@ file is world-readable. To revoke, delete the `tools-gateway` line from
 
 Host keys are pinned on first use in `/data/kodi/known_hosts`. After reinstalling
 LibreELEC, remove the Pi's line there.
+
+### 1c. Prepare Sophos Firewall
+
+The gateway uses the SFOS XML API with a dedicated administrator whose profile is
+read-only. The gateway itself also only ever sends `<Get>` requests.
+
+On **each firewall** (web admin console):
+
+1. *Profiles → Device access → Add*: name `mcp-read`, set every permission area to
+   **Read-only** (none to Read-write).
+2. *Authentication → Users → Add*: user type **Administrator**, profile `mcp-read`,
+   a long random password (`openssl rand -base64 24`), different per firewall. Do not
+   enforce OTP on this user: the API login has no second factor.
+3. *Administration → API access*: turn on **API access** and add the address the
+   firewall sees the Docker host connect from to **Allowed IP hosts**. That's
+   usually the Docker host's public IP (`curl -s https://1.1.1.1/cdn-cgi/trace | grep ip=`).
+4. The admin console port (default 4444) must be reachable from that address
+   (*Administration → Device access*, or a local service ACL exception rule for that
+   one source address; never open it to all of WAN).
+
+Check from the Docker host (the user must not be able to write):
+
+```bash
+curl -s https://<firewall>:4444/webconsole/APIController --data-urlencode \
+  "reqxml=<Request><Login><Username>mcp-ro</Username><Password>PASSWORD</Password></Login><Get><Zone/></Get></Request>"
+```
+
+The answer should contain `<status>Authentication Successful</status>` (Sophos spells
+it `Authetication`) and `<Zone>` records. Add `-k` if the certificate isn't trusted.
+
+**TLS:** firewalls are often reached by IP with a self-signed certificate, or one for
+another name. The default `tls_verify: tofu` pins the certificate on first use in
+`/data/sophos/known_certs.json` and refuses to send credentials if it changes; after
+a deliberate certificate renewal, remove that firewall's entry. With a CA-signed
+certificate you can use `tls_verify: ca` plus `server_name: <name in the certificate>`.
 
 ### 2. Configure the gateway
 
@@ -311,6 +348,19 @@ unbounded monitors (see `gateway/servers/mikrotik/guard.py`).
 
 Credentials embedded in URLs (`smb://user:pass@…`) and password settings are masked
 in every result.
+
+## Sophos Firewall tools
+
+| Tool | Description |
+|------|-------------|
+| `sophos_list_firewalls` | Configured firewalls, address, TLS check |
+| `sophos_entities` | Common XML API entity names, grouped (rules, network, objects, VPN, users, system) |
+| `sophos_get` | Records of one entity (`FirewallRule`, `NATRule`, `Interface`, `VPNIPSecConnection`, …), optional name filter, or just the names |
+| `sophos_overview` | Counts of the main object types |
+| `sophos_compare` | One entity type on two firewalls: names on one side only, and records that differ |
+
+Fields that look like secrets (passwords, pre-shared keys, private keys, tokens) are
+returned as `***`, even though SFOS sends passwords encrypted.
 
 ## Adding an integration
 
