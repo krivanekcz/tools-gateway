@@ -41,7 +41,7 @@ TLS_MODES = {"tofu", "ca", "insecure"}
 
 # Tags whose values are secrets (passwords come back encrypted, but even those stay out).
 SECRET_TAG = re.compile(
-    r"(password|passwd|passphrase|secret|presharedkey|psk|privatekey|^key$|token|community|otp|"
+    r"(password|passwd|passphrase|secret|presharedkey|psk|privatekey|^key$|token|community|seed|"
     r"sharedkey|authkey|encryptionkey|apikey)", re.I)
 # ...unless the tag describes a setting about secrets rather than a secret itself
 # (MinimumPasswordLength, PasswordComplexityCheck, KeyLifeTime, AuthenticationType)...
@@ -49,7 +49,7 @@ SAFE_TAG = re.compile(r"(length|complexity|check|lifetime|expir|interval|type|mo
                       r"history|age|attempt|algorithm|group|rotation|renew)", re.I)
 # ...or the value is just a switch / permission level.
 SAFE_VALUES = {"enable", "disable", "enabled", "disabled", "on", "off", "yes", "no", "none", "true",
-               "false", "read-only", "read-write", "readonly", "readwrite", "default"}
+               "false", "read-only", "read-write", "readonly", "readwrite", "default", "0", "1"}
 REDACTED = "***"
 
 
@@ -183,7 +183,8 @@ def parse_response(fw_name: str, entity: str, text: str) -> list[dict[str, Any]]
     try:
         root = ET.fromstring(text)
     except ET.ParseError as exc:
-        raise SophosError(f"{fw_name}: response is not XML ({exc}); is this the SFOS admin port?") from None
+        raise SophosError(f"{fw_name}: {entity}: response is not XML ({exc}); the entity may not be "
+                          f"readable through the API, or this is not the SFOS admin port") from None
 
     login = root.find("Login")
     if login is not None:
