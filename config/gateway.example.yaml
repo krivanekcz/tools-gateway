@@ -89,3 +89,13 @@ servers:
         # server_name: fw.example.com      # name in the certificate, when host is an IP
         # tls_fingerprint: "AB:CD:..."     # pin a known certificate explicitly (SHA-256)
         # api_version: "2200.1"            # only if the firewall insists on APIVersion
+        # Optional: search the logs through the web admin's Log Viewer, with the same user
+        # (undocumented, see README). Results contain personal data: keep it off in public.yaml.
+        # log_viewer: true
+        # Optional: live status (tunnels, usage, licences, throughput) over SNMPv3.
+        # snmp:
+        #   username: mcpsnmp
+        #   auth: SHA256                     # or SHA512; encryption is always AES
+        #   auth_password_env: SOPHOS_OFFICE_SNMP_AUTH
+        #   priv_password_env: SOPHOS_OFFICE_SNMP_PRIV
+        #   port: 161

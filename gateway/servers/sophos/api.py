@@ -34,6 +34,8 @@ from pathlib import Path
 from typing import Any, Callable
 from xml.sax.saxutils import escape
 
+from .snmp import SnmpTarget
+
 API_PATH = "/webconsole/APIController"
 ENTITY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]{1,63}$")
 CRITERIA = {"=", "!=", "like"}
@@ -106,6 +108,8 @@ class Firewall:
     server_name: str | None = None
     tls_fingerprint: str = ""
     api_version: str | None = None
+    snmp: SnmpTarget | None = None
+    log_viewer: bool = False
 
     @classmethod
     def from_dict(cls, name: str, d: dict[str, Any], settings: Settings) -> "Firewall":
@@ -127,6 +131,8 @@ class Firewall:
             server_name=d.get("server_name"),
             tls_fingerprint=_norm_fp(str(d.get("tls_fingerprint", ""))),
             api_version=str(d["api_version"]) if d.get("api_version") else None,
+            snmp=SnmpTarget.from_dict(where, str(d["host"]), d["snmp"], _secret) if d.get("snmp") else None,
+            log_viewer=d.get("log_viewer", False) is True,
         )
         if fw.tls_verify not in TLS_MODES:
             raise ValueError(f"{where}: tls_verify must be one of {sorted(TLS_MODES)}")
@@ -260,33 +266,41 @@ class CertPins:
 Transport = Callable[[Firewall, str, float], str]
 
 
+def open_tls(fw: Firewall, pins: CertPins, timeout: float) -> ssl.SSLSocket:
+    """Connect and verify the certificate; only then may credentials be sent."""
+    ctx = ssl.create_default_context()
+    if fw.tls_verify != "ca" or fw.tls_fingerprint:
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE  # checked against the pin below instead
+    if fw.tls_verify == "ca" and not fw.tls_fingerprint:
+        sni = fw.server_name or fw.host
+    else:
+        sni = fw.server_name or (None if _is_ip(fw.host) else fw.host)
+    raw = socket.create_connection((fw.host, fw.port), timeout=timeout)
+    try:
+        sock = ctx.wrap_socket(raw, server_hostname=sni)
+    except ssl.SSLCertVerificationError as exc:
+        raw.close()
+        raise SophosError(f"{fw.name}: TLS verification failed ({exc.verify_message}). With "
+                          f"tls_verify: ca set server_name to a name in the certificate, or use "
+                          f"tls_verify: tofu") from None
+    except Exception:
+        raw.close()
+        raise
+    try:
+        if fw.tls_fingerprint or fw.tls_verify == "tofu":
+            pins.check(fw, hashlib.sha256(sock.getpeercert(binary_form=True) or b"").hexdigest())
+    except Exception:
+        sock.close()
+        raise
+    return sock
+
+
 def make_https_transport(pins: CertPins) -> Transport:
     def send(fw: Firewall, reqxml: str, timeout: float) -> str:
-        ctx = ssl.create_default_context()
-        if fw.tls_verify != "ca" or fw.tls_fingerprint:
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE  # checked against the pin below instead
-        if fw.tls_verify == "ca" and not fw.tls_fingerprint:
-            sni = fw.server_name or fw.host
-        else:
-            sni = fw.server_name or (None if _is_ip(fw.host) else fw.host)
-        raw = socket.create_connection((fw.host, fw.port), timeout=timeout)
+        sock = open_tls(fw, pins, timeout)
         try:
-            sock = ctx.wrap_socket(raw, server_hostname=sni)
-        except ssl.SSLCertVerificationError as exc:
-            raw.close()
-            raise SophosError(f"{fw.name}: TLS verification failed ({exc.verify_message}). With "
-                              f"tls_verify: ca set server_name to a name in the certificate, or use "
-                              f"tls_verify: tofu") from None
-        except Exception:
-            raw.close()
-            raise
-        try:
-            der = sock.getpeercert(binary_form=True) or b""
-            fp = hashlib.sha256(der).hexdigest()
-            if fw.tls_fingerprint or fw.tls_verify == "tofu":
-                pins.check(fw, fp)
-            conn = http.client.HTTPSConnection(fw.host, fw.port, timeout=timeout, context=ctx)
+            conn = http.client.HTTPSConnection(fw.host, fw.port, timeout=timeout)
             conn.sock = sock  # already connected and checked: http.client won't reconnect
             body = urllib.parse.urlencode({"reqxml": reqxml})
             conn.request("POST", API_PATH, body=body, headers={

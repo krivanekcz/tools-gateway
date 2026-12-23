@@ -4,3 +4,4 @@ paramiko>=3.4,<5
 PyYAML>=6.0
 uvicorn>=0.30
 PyJWT[crypto]>=2.8
+pysnmp>=7.1,<8

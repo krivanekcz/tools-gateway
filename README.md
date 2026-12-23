@@ -10,7 +10,7 @@ Integrations:
 |------------|----------------------------------------------------------------------|
 | `mikrotik` | Read-only access to MikroTik RouterOS v6/v7 routers over SSH: overview, config export (secrets hidden), logs and log analysis, security audit, ping/traceroute, allowlisted `print` commands. |
 | `kodi`     | Kodi over JSON-RPC (now playing, library search, add-ons, settings; optionally playback, volume, navigation, notifications, library scans; optionally editing the library database and changing settings) and LibreELEC over SSH (health with throttling/under-voltage decoding, kodi.log analysis, journal, allowlisted read-only commands). |
-| `sophos`   | Read-only access to Sophos Firewall (SFOS) over the XML API: rule, NAT, admin-access, VPN and interface summaries, a security audit, any configuration entity with secrets redacted, and a comparison between two firewalls. |
+| `sophos`   | Read-only access to Sophos Firewall (SFOS) over the XML API: rule, NAT, admin-access, VPN and interface summaries, a security audit, any configuration entity with secrets redacted, and a comparison between two firewalls. Optionally log search and analysis, and live status over SNMPv3. |
 
 ## Setup
 
@@ -156,6 +156,31 @@ another name. The default `tls_verify: tofu` pins the certificate on first use i
 `/data/sophos/known_certs.json` and refuses to send credentials if it changes; after
 a deliberate certificate renewal, remove that firewall's entry. With a CA-signed
 certificate you can use `tls_verify: ca` plus `server_name: <name in the certificate>`.
+
+**Logs (optional):** `log_viewer: true` on a firewall in `gateway.yaml`. The gateway then
+signs in to the web admin as the same read-only user and searches Log Viewer; nothing
+is stored on this side.
+
+- Sophos doesn't document these requests (tested with SFOS 22.0.3). If an update changes
+  them, the tools stop with an error saying so.
+- The gateway only ever sends sign-in, log reading and sign-out. Each call adds a login
+  of that user to the firewall's admin log. After a refused login it waits 15 minutes,
+  so the firewall doesn't block the address.
+- Results go to the AI provider and into the client's history (Claude Code: `~/.claude`).
+  Logs contain personal data: ask narrowly, and think twice before enabling this in
+  `config/public.yaml`.
+
+**Live status (optional)** uses SNMPv3 with authentication and encryption; v1/v2c are not
+supported.
+
+1. *Administration → SNMP*: enable the agent and add an SNMPv3 user (letters only):
+   **Accept queries** on, encryption **AES**, authentication **SHA256** or **SHA512**, two
+   different passwords of at least 12 characters.
+2. *Administration → Device access → Local service ACL exception rule → Add*: source zone
+   WAN, source = the Docker host's public address only, service **SNMP**, accept. Don't
+   tick SNMP for the whole WAN zone.
+3. Add the `snmp` section in `gateway.yaml` (see `config/gateway.example.yaml`), its two
+   passwords in `.env`, and restart.
 
 ### 2. Configure the gateway
 
@@ -365,8 +390,16 @@ in every result.
 | `sophos_security_audit` | Heuristic audit with severity, evidence and fix: admin access from WAN, OTP gaps (admins, SSL VPN, VPN portal), login/password policy, any-any rules, rules from WAN without IPS or logging, services published by DNAT, weak IPsec/SSL VPN crypto, spoof/DoS protection, ATP, hotfix/pattern updates, backups, SNMP v1/v2, AD without TLS, PPTP/L2TP |
 | `sophos_compare` | One entity type on two firewalls: names on one side only, and records that differ |
 
-The XML API only exposes configuration (plus link status of interfaces): firmware
-version, tunnel status and logs are not available through it.
+The XML API only exposes configuration (plus link status of interfaces). These tools
+appear when their option is set for a firewall:
+
+| Tool | Description |
+|------|-------------|
+| `sophos_analyze_logs` | *(log_viewer)* Overview of a time range with findings: denied traffic, failed logins (brute force, spraying), blocked web access, IPS, malware, active threats, admin and system events |
+| `sophos_logs` | *(log_viewer)* Search by time, type, component, IP, port, user, rule, text, denied only |
+| `sophos_log_top` | *(log_viewer)* Top values of any 1-3 fields, by count or traffic |
+| `sophos_live_status` | *(snmp)* Firmware, uptime, CPU/memory/disk, live users, services, HA, licences with expiry, IPsec tunnels up/down, with findings |
+| `sophos_live_traffic` | *(snmp)* Current Mbit/s, link status and errors per interface |
 
 Fields that look like secrets (passwords, pre-shared keys, private keys, tokens) are
 returned as `***`, even though SFOS sends passwords encrypted.
