@@ -11,12 +11,14 @@ Integrations:
 | `mikrotik` | Read-only access to MikroTik RouterOS v6/v7 routers over SSH: overview, config export (secrets hidden), logs and log analysis, security audit, ping/traceroute, allowlisted `print` commands. |
 | `kodi`     | Kodi over JSON-RPC (now playing, library search, add-ons, settings; optionally playback, volume, navigation, notifications, library scans; optionally editing the library database and changing settings) and LibreELEC over SSH (health with throttling/under-voltage decoding, kodi.log analysis, journal, allowlisted read-only commands). |
 | `sophos`   | Read-only access to Sophos Firewall (SFOS) over the XML API: rule, NAT, admin-access, VPN and interface summaries, a security audit, any configuration entity with secrets redacted, and a comparison between two firewalls. Optionally log search and analysis, and live status over SNMPv3. |
+| `pihole`   | Pi-hole v6 over its REST API: health and statistics, top domains and clients, query log search, why a domain is blocked, rules and block lists, network devices, DNS settings. Optionally pausing blocking, adding/removing domain rules and updating the block lists. |
 
 ## Setup
 
 1. [Create a read-only user on each router](#1-create-a-read-only-user-on-each-mikrotik)
    and/or [prepare Kodi / LibreELEC](#1b-prepare-kodi--libreelec)
    and/or [prepare Sophos Firewall](#1c-prepare-sophos-firewall)
+   and/or [prepare Pi-hole](#1d-prepare-pi-hole)
 2. [Configure the gateway](#2-configure-the-gateway)
 3. [Start the gateway](#3-start-the-gateway)
 4. [Connect Claude](#4-connect-claude-to-the-gateway)
@@ -181,6 +183,30 @@ supported.
    tick SNMP for the whole WAN zone.
 3. Add the `snmp` section in `gateway.yaml` (see `config/gateway.example.yaml`), its two
    passwords in `.env`, and restart.
+
+### 1d. Prepare Pi-hole
+
+Needs Pi-hole **v6** or newer (the REST API is new in v6).
+
+1. In the Pi-hole web interface: *Settings → Web interface / API*, switch from *Basic* to
+   *Expert*, *Configure app password*. Copy the password shown (it is shown only once)
+   and enable it. Put it in `.env` as `PIHOLE_HOME_PASSWORD`. Setting it signs out
+   existing web sessions; your normal password keeps working.
+2. Set `url` in `gateway.yaml` to an address the gateway *container* can reach. With
+   Pi-hole in Docker on the same host, use the host's LAN IP and the published web port
+   (`http://192.168.88.2:8080`); `127.0.0.1` would be the gateway container itself.
+
+An app password can't change Pi-hole's settings (unless `webserver.api.app_sudo` is on; leave
+it off), but it isn't read-only either: it can change domain rules and turn blocking off.
+The gateway therefore has its own switches, both off by default:
+
+- `allow_control: true`: turn blocking on, or off for a limited time.
+- `allow_modify: true`: add and remove allow/deny domain rules, update the block lists.
+  Deny regexes that would block unrelated domains (such as `.*`) are refused.
+
+Changing Pi-hole's settings, flushing logs and restarting DNS are never exposed. The query log
+shows what everyone on the network looks up, and results go to the AI provider: think
+twice before enabling this in `config/public.yaml`.
 
 ### 2. Configure the gateway
 
@@ -403,6 +429,22 @@ appear when their option is set for a firewall:
 
 Fields that look like secrets (passwords, pre-shared keys, private keys, tokens) are
 returned as `***`, even though SFOS sends passwords encrypted.
+
+## Pi-hole tools
+
+| Tool | Description |
+|------|-------------|
+| `pihole_list_servers` | Configured Pi-holes, whether control and changes are enabled |
+| `pihole_overview` | Blocking state, 24 h statistics, upstreams, block list age, versions and updates, diagnosis messages, findings |
+| `pihole_top` | Top (blocked) domains or clients, last 24 h or any period from the long-term database |
+| `pihole_queries` | Query log by client, domain (wildcards), status, type, time, blocked only |
+| `pihole_check_domain` | Why a domain is blocked or not: matching rules and lists, which one wins, latest queries |
+| `pihole_rules` | Allow/deny rules, subscribed lists with size and last update, groups |
+| `pihole_clients` | Devices on the network and clients with their own groups |
+| `pihole_dns_settings` | Upstreams, local DNS records, conditional forwarding, DNSSEC, cache, rate limit |
+| `pihole_set_blocking` | Blocking on, or off for up to 24 h *(control)* |
+| `pihole_add_domain`, `pihole_remove_domain` | Allow/deny rule: exact, with subdomains, or regex *(modify)* |
+| `pihole_update_lists` | Download the block lists again (`pihole -g`) *(modify)* |
 
 ## Adding an integration
 

@@ -17,6 +17,7 @@ REGISTRY: dict[str, str] = {
     "mikrotik": "gateway.servers.mikrotik",
     "kodi": "gateway.servers.kodi",
     "sophos": "gateway.servers.sophos",
+    "pihole": "gateway.servers.pihole",
 }
 
 

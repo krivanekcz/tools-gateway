@@ -99,3 +99,21 @@ servers:
         #   auth_password_env: SOPHOS_OFFICE_SNMP_AUTH
         #   priv_password_env: SOPHOS_OFFICE_SNMP_PRIV
         #   port: 161
+
+  pihole:
+    enabled: false
+    settings:
+      timeout: 15
+      gravity_timeout: 300      # block list update
+
+    servers:
+      home:
+        description: "Home DNS"
+        # Pi-hole v6 web address as seen from the gateway container (not 127.0.0.1)
+        url: http://192.168.88.2:8080
+        password_env: PIHOLE_HOME_PASSWORD   # application password (see README)
+        # tls_verify: false     # https with Pi-hole's self-signed certificate
+        # true also allows turning blocking on, or off for a limited time.
+        allow_control: false
+        # true also allows adding/removing domain rules and updating the block lists.
+        allow_modify: false
