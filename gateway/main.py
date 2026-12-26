@@ -37,7 +37,7 @@ def build(cfg: dict[str, Any], data_dir: Path, host: str, port: int) -> tuple[Fa
         "tools-gateway",
         instructions=(
             "Gateway hosting several tool integrations. Tool names are prefixed "
-            "with the integration they belong to (e.g. mikrotik_*, kodi_*)."
+            "with the integration they belong to (e.g. mikrotik_*, kodi_*, pihole_*)."
         ),
         host=host,
         port=port,
@@ -80,7 +80,7 @@ def main() -> None:
         stream=sys.stderr,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    for noisy in ("mcp.server", "paramiko.transport"):
+    for noisy in ("mcp.server", "paramiko.transport", "httpx"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
     cfg = load_config(Path(args.config))
