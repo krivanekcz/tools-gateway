@@ -229,7 +229,12 @@ line there.
 
 ### 3. Start the gateway
 
+The compose file has two independent profiles: `local` (this section) and `public`
+(see [Remote access](#remote-access-through-cloudflare-tunnel)). Use either or both;
+without a profile nothing starts.
+
 ```bash
+echo COMPOSE_PROFILES=local >> .env       # `local,public` for both
 docker compose up -d --build
 curl -s http://127.0.0.1:8080/health     # {"status":"ok","integrations":["mikrotik"]}
 docker compose logs -f                   # config errors (e.g. a missing password) show here
@@ -290,12 +295,13 @@ Inside a Claude Code session, `/mcp` shows the server and its tools. Then try
 To change the token, edit `.env`, run `docker compose up -d`, then
 `claude mcp remove tools-gateway --scope user` and add it again.
 
-## Remote access (Gemini) through Cloudflare Tunnel
+## Remote access through Cloudflare Tunnel
 
 Remote MCP clients such as the Gemini app need a public HTTPS URL and OAuth sign-in;
-a static bearer token is not enough. The `public` compose profile adds two containers:
+a static bearer token is not enough. The `public` compose profile runs two containers
+and does not need the local instance:
 
-- `tools-gateway-public`: a second gateway with its own config (`config/public.yaml`)
+- `tools-gateway-public`: a gateway with its own config (`config/public.yaml`)
   so you choose what is reachable from outside. It publishes no port.
 - `cloudflared`: connects *out* to Cloudflare and forwards `https://mcp.<domain>` to
   the public gateway. No port forwarding, no certificates to renew.
@@ -305,7 +311,7 @@ does the sign-in (you log in with your own account; only addresses in its policy
 in). The gateway then checks the signed `Cf-Access-Jwt-Assertion` header on every
 request itself (signature, audience, issuer, expiry, optional e-mail list), so a
 request that skips Access, e.g. straight to the container's Docker IP, is refused.
-The local instance on `127.0.0.1:8080` keeps its bearer token and is not exposed.
+The local instance, if you run it, keeps its bearer token and is not exposed.
 
 Everything below fits Cloudflare's free plans (Access is free for up to 50 users).
 
@@ -341,7 +347,7 @@ Everything below fits Cloudflare's free plans (Access is free for up to 50 users
 5. **Configure and start.**
    ```bash
    cp config/public.example.yaml config/public.yaml   # enable only what you want public
-   echo COMPOSE_PROFILES=public >> .env               # plain `docker compose` now includes it
+   echo COMPOSE_PROFILES=public >> .env               # or `local,public` for both
    docker compose up -d --build
    docker compose logs cloudflared | grep -i registered   # tunnel connections up
    docker compose logs tools-gateway-public               # "Cloudflare Access auth enabled"
@@ -351,8 +357,15 @@ Everything below fits Cloudflare's free plans (Access is free for up to 50 users
 6. **Gemini.** On gemini.google.com: *Settings → Connected Apps → Add a custom app*,
    URL `https://mcp.<domain>/mcp`, leave the client ID/secret empty, then sign in when
    asked. In a chat, mention the app (`@<app name>`) for Gemini to use its tools.
+7. **Claude Code.** Add the public URL, then run `/mcp` in a session, pick
+   `tools-gateway` and sign in through the browser:
+   ```bash
+   claude mcp add --scope user --transport http tools-gateway https://mcp.<domain>/mcp
+   ```
+   If Access rejects the redirect URL, allow localhost redirects in the application's
+   Managed OAuth settings.
 
-To add more integrations to Gemini later, enable them in `config/public.yaml` and run
+To add more integrations later, enable them in `config/public.yaml` and run
 `docker compose up -d`. To cut remote access off at once: `docker compose stop
 cloudflared` (or delete the tunnel in the dashboard). Log entries
 `Cloudflare Access JWT refused` mean something reached the public gateway without
