@@ -1,8 +1,12 @@
 services:
+  # --- Local instance (bearer token, localhost only) --------------------------------
+  # Started only with the "local" profile (COMPOSE_PROFILES=local in .env, or
+  # `docker compose --profile local up -d`).
   tools-gateway:
     build: .
     image: tools-gateway:latest
     container_name: tools-gateway
+    profiles: [local]
     restart: unless-stopped
     # Published on localhost only. Change deliberately if other machines need it,
     # and set GATEWAY_TOKEN in that case.
@@ -21,16 +25,16 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # --- Public instance for Gemini (or any remote MCP client), off by default ---------
+  # --- Public instance for Gemini, Claude Code or any remote MCP client -------------
   # Started only with the "public" profile (COMPOSE_PROFILES=public in .env, or
   # `docker compose --profile public up -d`). No port is published: the only way in
   # is the Cloudflare Tunnel run by cloudflared, behind a Cloudflare Access application
   # whose JWT the gateway verifies itself (config/public.yaml, see README).
   tools-gateway-public:
+    build: .
     image: tools-gateway:latest
     container_name: tools-gateway-public
     profiles: [public]
-    depends_on: [tools-gateway]   # same image; built by the service above
     restart: unless-stopped
     environment:
       GATEWAY_CONFIG: /config/public.yaml
