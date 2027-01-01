@@ -37,7 +37,7 @@ def build(cfg: dict[str, Any], data_dir: Path, host: str, port: int) -> tuple[Fa
         "tools-gateway",
         instructions=(
             "Gateway hosting several tool integrations. Tool names are prefixed "
-            "with the integration they belong to (e.g. mikrotik_*, kodi_*, pihole_*)."
+            "with the integration they belong to (e.g. mikrotik_*, kodi_*, pihole_*, suricata_*)."
         ),
         host=host,
         port=port,

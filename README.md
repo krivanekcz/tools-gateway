@@ -12,6 +12,7 @@ Integrations:
 | `kodi`     | Kodi over JSON-RPC (now playing, library search, add-ons, settings; optionally playback, volume, navigation, notifications, library scans; optionally editing the library database and changing settings) and LibreELEC over SSH (health with throttling/under-voltage decoding, kodi.log analysis, journal, allowlisted read-only commands). |
 | `sophos`   | Read-only access to Sophos Firewall (SFOS) over the XML API: rule, NAT, admin-access, VPN and interface summaries, a security audit, any configuration entity with secrets redacted, and a comparison between two firewalls. Optionally log search and analysis, and live status over SNMPv3. |
 | `pihole`   | Pi-hole v6 over its REST API: health and statistics, top domains and clients, query log search, why a domain is blocked, rules and block lists, network devices, DNS settings. Optionally pausing blocking, adding/removing domain rules and updating the block lists. |
+| `suricata` | Read-only access to Suricata IDS through its log, rule and configuration folders: engine health and findings, alert search and statistics, rule lookup and search, local configuration. |
 
 ## Setup
 
@@ -19,6 +20,7 @@ Integrations:
    and/or [prepare Kodi / LibreELEC](#1b-prepare-kodi--libreelec)
    and/or [prepare Sophos Firewall](#1c-prepare-sophos-firewall)
    and/or [prepare Pi-hole](#1d-prepare-pi-hole)
+   and/or [prepare Suricata](#1e-prepare-suricata)
 2. [Configure the gateway](#2-configure-the-gateway)
 3. [Start the gateway](#3-start-the-gateway)
 4. [Connect Claude](#4-connect-claude-to-the-gateway)
@@ -207,6 +209,22 @@ The gateway therefore has its own switches, both off by default:
 Changing Pi-hole's settings, flushing logs and restarting DNS are never exposed. The query log
 shows what everyone on the network looks up, and results go to the AI provider: think
 twice before enabling this in `config/public.yaml`.
+
+### 1e. Prepare Suricata
+
+The gateway reads Suricata's files, so Suricata must run on the same host (or its folders be
+mounted there).
+
+1. Suricata needs an `eve-log` output with the `alert` and `stats` types (`totals: yes`).
+   Health checks (engine running, traffic arriving, dropped packets) come from `stats`.
+2. Copy `examples/docker-compose.suricata.yml` to `docker-compose.override.yml` and set the
+   paths, the service name and the group that can read them. The folders are mounted read-only.
+3. Set the sensor's `description` and `home_net` in the config. The description is shown to
+   the AI: mention, for example, that a mirror taken after NAT hides which device it was.
+
+The command socket is not used: it would also allow stopping the engine. Nothing in Suricata can
+be changed through the gateway. Alerts contain addresses and sometimes host names and URLs your
+network contacted, and results go to the AI provider.
 
 ### 2. Configure the gateway
 
@@ -458,6 +476,18 @@ returned as `***`, even though SFOS sends passwords encrypted.
 | `pihole_set_blocking` | Blocking on, or off for up to 24 h *(control)* |
 | `pihole_add_domain`, `pihole_remove_domain` | Allow/deny rule: exact, with subdomains, or regex *(modify)* |
 | `pihole_update_lists` | Download the block lists again (`pihole -g`) *(modify)* |
+
+## Suricata tools
+
+| Tool | Description |
+|------|-------------|
+| `suricata_list_sensors` | Configured sensors and what traffic they see |
+| `suricata_overview` | Engine health, captured traffic and drops, rule age, alert summary, findings |
+| `suricata_alerts` | Search alerts by severity, rule, address, port, text and time |
+| `suricata_top` | Count alerts by signature, category, source, destination, outside address, port, hour or day |
+| `suricata_rule` | One rule: what it detects, enabled or not, references, how often it fired |
+| `suricata_search_rules` | Find rules by words, e.g. a CVE number or product |
+| `suricata_config` | Local settings, local rules, disabled rules, thresholds |
 
 ## Adding an integration
 

@@ -18,6 +18,7 @@ REGISTRY: dict[str, str] = {
     "kodi": "gateway.servers.kodi",
     "sophos": "gateway.servers.sophos",
     "pihole": "gateway.servers.pihole",
+    "suricata": "gateway.servers.suricata",
 }
 
 

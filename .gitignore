@@ -225,3 +225,6 @@ __marimo__/
 # tools-gateway local config (contains router credentials)
 config/*
 !config/*.example.yaml
+
+# Host-specific compose additions, loaded automatically (see examples/docker-compose.suricata.yml)
+docker-compose.override.yml

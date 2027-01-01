@@ -1,0 +1,12 @@
+# Gives the gateway read-only access to Suricata's folders on the same host.
+# Copy to docker-compose.override.yml next to docker-compose.yml (git-ignored, loaded
+# automatically) and adjust the paths. Use the service you run: tools-gateway (local)
+# or tools-gateway-public.
+services:
+  tools-gateway:
+    volumes:
+      - /opt/suricata/log:/suricata/log:ro
+      - /opt/suricata/lib/rules:/suricata/rules:ro
+      - /opt/suricata/etc:/suricata/etc:ro
+    # Group that may read the folders (suricata-update creates rules/ without access for others).
+    group_add: ["1000"]

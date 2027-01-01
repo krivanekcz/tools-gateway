@@ -117,3 +117,17 @@ servers:
         allow_control: false
         # true also allows adding/removing domain rules and updating the block lists.
         allow_modify: false
+
+  suricata:
+    enabled: false
+    sensors:
+      wan:
+        # Say what traffic the sensor sees: it decides how alerts must be read.
+        description: "IDS (alert only) on a mirror of the WAN port, after NAT"
+        # Folders as mounted in the gateway container (examples/docker-compose.suricata.yml)
+        log_dir: /suricata/log        # EVE JSON logs, with the alert and stats event types
+        rules_dir: /suricata/rules    # optional: folder with suricata.rules
+        etc_dir: /suricata/etc        # optional: local.yaml, local.rules, disable.conf...
+        home_net: [203.0.113.5/32]    # your side, as Suricata's HOME_NET
+        # log_glob: "eve*.json"
+        # stats_interval: 300         # seconds, as in Suricata's stats section
